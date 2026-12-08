@@ -1,0 +1,220 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (request.auth.token.email is string &&
+          request.auth.token.email.lower() in [
+            'elizabethrozet392@gmail.com',
+            'rozetexecutivesearch@gmail.com'
+          ]) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidEnquiryCategory(cat) {
+      return cat is string && cat in [
+        'Executive Search Enquiry',
+        'Leadership Recruitment',
+        'Candidate Enquiry',
+        'Board Opportunity',
+        'Professional Collaboration',
+        'General Enquiry'
+      ];
+    }
+
+    function isValidEnquiryStatus(status) {
+      return status is string && status in ['unread', 'read', 'archived'];
+    }
+
+    function isValidEmailNotificationStatus(status) {
+      return status is string && status in ['sent', 'queued', 'not_configured'];
+    }
+
+    function isValidEnquiryFields(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 160))
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 180
+        && isValidEnquiryCategory(data.category)
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 5000
+        && data.privacyConsent is bool && data.privacyConsent == true
+        && isValidEnquiryStatus(data.status)
+        && isValidEmailNotificationStatus(data.emailNotificationStatus)
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiryCreate(data) {
+      return data.keys().hasAll([
+        'fullName', 'email', 'subject', 'category', 'message',
+        'privacyConsent', 'status', 'emailNotificationStatus', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'fullName', 'email', 'organization', 'subject', 'category', 'message',
+        'privacyConsent', 'status', 'emailNotificationStatus', 'adminNotes', 'createdAt', 'updatedAt'
+      ])
+      && isValidEnquiryFields(data)
+      && data.status == 'unread'
+      && (!('adminNotes' in data) || data.adminNotes == '')
+      && data.createdAt == request.time
+      && data.updatedAt == request.time;
+    }
+
+    function isValidEnquiryUpdate(data) {
+      return data.keys().hasOnly([
+        'fullName', 'email', 'organization', 'subject', 'category', 'message',
+        'privacyConsent', 'status', 'emailNotificationStatus', 'adminNotes', 'createdAt', 'updatedAt'
+      ])
+      && isValidEnquiryFields(data)
+      && data.createdAt == existing().createdAt
+      && data.fullName == existing().fullName
+      && data.email == existing().email
+      && data.subject == existing().subject
+      && data.category == existing().category
+      && data.message == existing().message
+      && data.privacyConsent == existing().privacyConsent
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSiteHome(data) {
+      return data.keys().hasAll([
+        'heroHeadline', 'heroSubtext', 'introParagraph1', 'introParagraph2',
+        'introParagraph3', 'closingHeadline', 'closingCtaLabel', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'heroHeadline', 'heroSubtext', 'introParagraph1', 'introParagraph2',
+        'introParagraph3', 'closingHeadline', 'closingCtaLabel', 'updatedAt'
+      ])
+      && data.heroHeadline is string && data.heroHeadline.size() >= 5 && data.heroHeadline.size() <= 180
+      && data.heroSubtext is string && data.heroSubtext.size() >= 10 && data.heroSubtext.size() <= 400
+      && data.introParagraph1 is string && data.introParagraph1.size() >= 10 && data.introParagraph1.size() <= 800
+      && data.introParagraph2 is string && data.introParagraph2.size() >= 10 && data.introParagraph2.size() <= 800
+      && data.introParagraph3 is string && data.introParagraph3.size() >= 10 && data.introParagraph3.size() <= 800
+      && data.closingHeadline is string && data.closingHeadline.size() >= 5 && data.closingHeadline.size() <= 180
+      && data.closingCtaLabel is string && data.closingCtaLabel.size() >= 2 && data.closingCtaLabel.size() <= 60
+      && data.updatedAt is timestamp
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSiteFounder(data) {
+      return data.keys().hasAll([
+        'founderName', 'designation', 'headline', 'philosophyQuote',
+        'portraitUrl', 'linkedinUrl', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'founderName', 'designation', 'headline', 'philosophyQuote',
+        'portraitUrl', 'linkedinUrl', 'updatedAt'
+      ])
+      && data.founderName is string && data.founderName.size() >= 2 && data.founderName.size() <= 100
+      && data.designation is string && data.designation.size() >= 5 && data.designation.size() <= 160
+      && data.headline is string && data.headline.size() >= 5 && data.headline.size() <= 180
+      && data.philosophyQuote is string && data.philosophyQuote.size() >= 10 && data.philosophyQuote.size() <= 600
+      && data.portraitUrl is string && data.portraitUrl.size() >= 1 && data.portraitUrl.size() <= 500
+      && data.linkedinUrl is string && data.linkedinUrl.size() >= 10 && data.linkedinUrl.size() <= 300
+      && data.linkedinUrl.matches('^https://.*$')
+      && data.updatedAt is timestamp
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+        'businessName', 'positioning', 'linkedinUrl',
+        'contactHeading', 'contactSubtext', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'businessName', 'positioning', 'linkedinUrl',
+        'contactHeading', 'contactSubtext', 'updatedAt'
+      ])
+      && data.businessName is string && data.businessName.size() >= 3 && data.businessName.size() <= 120
+      && data.positioning is string && data.positioning.size() >= 5 && data.positioning.size() <= 180
+      && data.linkedinUrl is string && data.linkedinUrl.size() >= 10 && data.linkedinUrl.size() <= 300
+      && data.linkedinUrl.matches('^https://.*$')
+      && data.contactHeading is string && data.contactHeading.size() >= 5 && data.contactHeading.size() <= 160
+      && data.contactSubtext is string && data.contactSubtext.size() >= 10 && data.contactSubtext.size() <= 500
+      && data.updatedAt is timestamp
+      && data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Match Blocks ---
+
+    // Enquiries: Confidential PII isolated strictly to Admin; public create allowed with strict validation.
+    match /enquiries/{enquiryId} {
+      allow create: if isValidId(enquiryId) && isValidEnquiryCreate(incoming());
+      allow get: if isValidId(enquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow update: if isValidId(enquiryId)
+        && isAdmin()
+        && isValidEnquiryUpdate(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    // Site Content: Publicly readable editorial content; admin-only writes.
+    match /site_content/home {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidSiteHome(incoming());
+      allow delete: if false;
+    }
+
+    match /site_content/founder {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidSiteFounder(incoming());
+      allow delete: if false;
+    }
+
+    match /site_content/settings {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidSiteSettings(incoming());
+      allow delete: if false;
+    }
+
+    // Admins directory: Strictly admin-only.
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming());
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Executive search, leadership recruitment, candidate, board, or general enquiry submitted via the contact form.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full name of the person submitting the enquiry."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Contact email address."
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Optional organization or company name."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Subject line of the enquiry."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Executive Search Enquiry",
+            "Leadership Recruitment",
+            "Candidate Enquiry",
+            "Board Opportunity",
+            "Professional Collaboration",
+            "General Enquiry"
+          ],
+          "description": "Nature of enquiry category."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 5000,
+          "description": "Detailed enquiry message."
+        },
+        "privacyConsent": {
+          "type": "boolean",
+          "description": "Explicit privacy policy consent confirmation."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["unread", "read", "archived"],
+          "description": "Administrative triage status."
+        },
+        "emailNotificationStatus": {
+          "type": "string",
+          "enum": ["sent", "queued", "not_configured"],
+          "description": "Status of automated email notification dispatch."
+        },
+        "adminNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Optional internal notes added by Elizabeth Rozet."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of enquiry submission."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "fullName",
+        "email",
+        "subject",
+        "category",
+        "message",
+        "privacyConsent",
+        "status",
+        "emailNotificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteContentHome": {
+      "title": "SiteContentHome",
+      "description": "Editable public homepage copy managed via the private administrator dashboard.",
+      "type": "object",
+      "properties": {
+        "heroHeadline": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 180
+        },
+        "heroSubtext": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 400
+        },
+        "introParagraph1": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "introParagraph2": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "introParagraph3": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "closingHeadline": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 180
+        },
+        "closingCtaLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "heroHeadline",
+        "heroSubtext",
+        "introParagraph1",
+        "introParagraph2",
+        "introParagraph3",
+        "closingHeadline",
+        "closingCtaLabel",
+        "updatedAt"
+      ]
+    },
+    "SiteContentFounder": {
+      "title": "SiteContentFounder",
+      "description": "Editable founder profile details managed by Elizabeth Rozet.",
+      "type": "object",
+      "properties": {
+        "founderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 180
+        },
+        "philosophyQuote": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+        },
+        "portraitUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "linkedinUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300,
+          "pattern": "^https://.*$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "founderName",
+        "designation",
+        "headline",
+        "philosophyQuote",
+        "portraitUrl",
+        "linkedinUrl",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public business contact settings managed by the administrator.",
+      "type": "object",
+      "properties": {
+        "businessName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "positioning": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 180
+        },
+        "linkedinUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300,
+          "pattern": "^https://.*$"
+        },
+        "contactHeading": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "contactSubtext": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "businessName",
+        "positioning",
+        "linkedinUrl",
+        "contactHeading",
+        "contactSubtext",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator directory record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Confidential client and candidate enquiries. Write-once creation by public visitors; read/update/delete strictly restricted to the verified administrator."
+    },
+    "/site_content/home": {
+      "schema": { "$ref": "#/entities/SiteContentHome" },
+      "description": "Publicly readable, admin-editable homepage copy."
+    },
+    "/site_content/founder": {
+      "schema": { "$ref": "#/entities/SiteContentFounder" },
+      "description": "Publicly readable, admin-editable founder profile copy."
+    },
+    "/site_content/settings": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Publicly readable, admin-editable business contact details."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized administrator registry."
+    }
+  }
+}
