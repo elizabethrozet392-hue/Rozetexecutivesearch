@@ -28,11 +28,27 @@ interface RouteLocation {
   hash: string;
 }
 
+function normalizePathname(rawPath: string): string {
+  const cleaned = rawPath.replace(/\/+$/, '').toLowerCase() || '/';
+  if (
+    cleaned === '/admin' ||
+    cleaned.startsWith('/admin/') ||
+    cleaned === '/admin-dashboard' ||
+    cleaned === '/administrator'
+  ) {
+    return '/admin';
+  }
+  return cleaned;
+}
+
 function getCurrentLocation(): RouteLocation {
+  const rawHash = window.location.hash;
+  const hashLower = rawHash.toLowerCase();
+  const isAdminHash = hashLower === '#/admin' || hashLower === '#admin';
   return {
-    pathname: window.location.pathname.replace(/\/+$/, '') || '/',
+    pathname: isAdminHash ? '/admin' : normalizePathname(window.location.pathname),
     search: window.location.search,
-    hash: window.location.hash,
+    hash: isAdminHash ? '' : rawHash,
   };
 }
 
@@ -57,7 +73,11 @@ function AppRouter() {
       setLocation(getCurrentLocation());
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
   }, []);
 
   useEffect(() => {
@@ -67,7 +87,7 @@ function AppRouter() {
 
   const navigate = useCallback((target: string) => {
     const url = new URL(target, window.location.origin);
-    const nextPath = url.pathname.replace(/\/+$/, '') || '/';
+    const nextPath = normalizePathname(url.pathname);
     window.history.pushState({}, '', `${nextPath}${url.search}${url.hash}`);
     setLocation({
       pathname: nextPath,

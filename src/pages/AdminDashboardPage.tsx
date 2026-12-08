@@ -94,7 +94,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     authReady,
     user,
     isAdmin,
+    gmailAccessToken,
     signInWithGoogle,
+    clearGmailAccessToken,
     signOutAdmin,
     homeContent,
     founderContent,
@@ -118,12 +120,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   const [notesDraft, setNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyOpen, setReplyOpen] = useState(true);
   const [replySubject, setReplySubject] = useState('');
   const [replyBody, setReplyBody] = useState('');
+  const [confirmReplyOpen, setConfirmReplyOpen] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
+  const [connectingGmail, setConnectingGmail] = useState(false);
   const [replyFeedback, setReplyFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -199,14 +202,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   useEffect(() => {
     if (authReady && isAdmin) {
       loadEnquiries();
-      fetch('/api/health')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { emailConfigured?: boolean } | null) => {
-          if (data && typeof data.emailConfigured === 'boolean') {
-            setEmailConfigured(data.emailConfigured);
-          }
-        })
-        .catch(() => {});
     }
   }, [authReady, isAdmin, loadEnquiries]);
 
@@ -220,7 +215,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       setNotesDraft(selectedEnquiry.adminNotes || '');
       setConfirmDeleteId(null);
       setCopiedEmail(false);
-      setReplyOpen(false);
+      setReplyOpen(true);
+      setConfirmReplyOpen(false);
       setReplyFeedback(null);
       setReplySubject(
         selectedEnquiry.subject.startsWith('Re:')
@@ -228,7 +224,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
           : `Re: ${selectedEnquiry.subject}`
       );
       setReplyBody(
-        `Dear ${selectedEnquiry.fullName},\n\nThank you for reaching out to ERozet Executive Search.\n\n`
+        `Dear ${selectedEnquiry.fullName},\n\nThank you for reaching out to ERozet Executive Search.\n\n\nBest regards,\nElizabeth Rozet\nERozet Executive Search`
       );
     }
   }, [selectedEnquiry]);
@@ -356,44 +352,175 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     return `https://mail.google.com/mail/?${params.toString()}`;
   };
 
-  const handleSendDirectReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedEnquiry || !user) return;
-    setSendingReply(true);
+  const toBase64Url = (input: string): string => {
+    const bytes = new TextEncoder().encode(input);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+
+  const handleConnectGmail = async (): Promise<string | null> => {
+    setConnectingGmail(true);
     setReplyFeedback(null);
     try {
-      const idToken = await user.getIdToken();
-      const response = await fetch('/api/enquiries/reply', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          to: selectedEnquiry.email,
-          recipientName: selectedEnquiry.fullName,
-          subject: replySubject.trim(),
-          replyBody: replyBody.trim(),
-        }),
-      });
-      const data = (await response.json()) as { ok?: boolean; error?: string };
-      if (!response.ok || !data.ok) {
+      const token = await signInWithGoogle();
+      if (!token) {
         setReplyFeedback({
           type: 'error',
-          text:
-            data.error ||
-            'Unable to dispatch email directly. Use "Reply in Gmail" above to reply immediately.',
+          text: 'Gmail send permission was not granted. Please try again and allow Gmail access.',
         });
-        return;
       }
-      setReplyFeedback({
-        type: 'success',
-        text: `Reply sent to ${selectedEnquiry.email}.`,
-      });
+      return token;
     } catch {
       setReplyFeedback({
         type: 'error',
-        text: 'Network error while sending reply. Please use "Reply in Gmail" instead.',
+        text: 'Sign-in popup was blocked or closed. Please allow popups for this site and try again.',
+      });
+      return null;
+    } finally {
+      setConnectingGmail(false);
+    }
+  };
+
+  const handleRequestReplyConfirmation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEnquiry) return;
+    setReplyFeedback(null);
+
+    if (!replySubject.trim() || !replyBody.trim()) {
+      setReplyFeedback({
+        type: 'error',
+        text: 'Please enter both a subject and a reply message.',
+      });
+      return;
+    }
+
+    if (!gmailAccessToken) {
+      const token = await handleConnectGmail();
+      if (!token) return;
+    }
+
+    setConfirmReplyOpen(true);
+  };
+
+  const handleConfirmAndSendViaGmail = async () => {
+    if (!selectedEnquiry) return;
+    const token = gmailAccessToken;
+    if (!token) {
+      setConfirmReplyOpen(false);
+      setReplyFeedback({
+        type: 'error',
+        text: 'Your Gmail session expired. Click "Connect Gmail & Send" to sign in again.',
+      });
+      return;
+    }
+
+    setSendingReply(true);
+    setReplyFeedback(null);
+
+    try {
+      const cleanTo = selectedEnquiry.email.replace(/[\r\n]/g, '');
+      const cleanSubject = replySubject.trim().replace(/[\r\n]/g, ' ');
+      const encodedSubject = `=?UTF-8?B?${btoa(
+        Array.from(new TextEncoder().encode(cleanSubject), (b) => String.fromCharCode(b)).join('')
+      )}?=`;
+
+      const quotedOriginal = `\n\n--- Original ${selectedEnquiry.category} (${formatDate(
+        selectedEnquiry.createdAt
+      )}) ---\n${selectedEnquiry.message}`;
+
+      const mimeMessage = [
+        `To: ${cleanTo}`,
+        `Subject: ${encodedSubject}`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset="UTF-8"',
+        'Content-Transfer-Encoding: 8bit',
+        '',
+        `${replyBody.trim()}${quotedOriginal}`,
+      ].join('\r\n');
+
+      const raw = toBase64Url(mimeMessage);
+
+      const gmailRes = await fetch(
+        'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ raw }),
+        }
+      );
+
+      if (gmailRes.status === 401 || gmailRes.status === 403) {
+        clearGmailAccessToken();
+        setConfirmReplyOpen(false);
+        setReplyFeedback({
+          type: 'error',
+          text: 'Your Gmail authorization needs a refresh. Click "Connect Gmail & Review" to reconnect.',
+        });
+        return;
+      }
+
+      if (!gmailRes.ok) {
+        const errData = (await gmailRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        setConfirmReplyOpen(false);
+        setReplyFeedback({
+          type: 'error',
+          text:
+            errData.error?.message ||
+            'Unable to send via Gmail right now. You can also use "Open in Gmail Tab" below.',
+        });
+        return;
+      }
+
+      // Record reply summary into private consultant notes in Firestore
+      const stamp = new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date());
+      const entry = `[Replied via Gmail · ${stamp}]\nSubject: ${cleanSubject}\n${replyBody.trim()}`;
+      const combinedNotes = (notesDraft.trim() ? `${notesDraft.trim()}\n\n${entry}` : entry).slice(
+        0,
+        VALIDATION_LIMITS.adminNotes.max
+      );
+
+      try {
+        await updateDoc(doc(db, 'enquiries', selectedEnquiry.id), {
+          adminNotes: combinedNotes,
+          status: 'read',
+          updatedAt: serverTimestamp(),
+        });
+        setNotesDraft(combinedNotes);
+        setEnquiries((prev) =>
+          prev.map((item) =>
+            item.id === selectedEnquiry.id
+              ? { ...item, adminNotes: combinedNotes, status: 'read', updatedAt: new Date() }
+              : item
+          )
+        );
+      } catch {
+        // Non-blocking if note logging hits limit; email already sent.
+      }
+
+      setConfirmReplyOpen(false);
+      setReplyFeedback({
+        type: 'success',
+        text: `Your reply was sent directly via Gmail to ${selectedEnquiry.email}.`,
+      });
+    } catch {
+      setConfirmReplyOpen(false);
+      setReplyFeedback({
+        type: 'error',
+        text: 'Network error while sending via Gmail. Please try again.',
       });
     } finally {
       setSendingReply(false);
@@ -540,9 +667,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
             type="button"
             disabled={signingIn}
             onClick={handleGoogleSignIn}
-            className="w-full py-3.5 px-5 bg-[#14243A] text-white text-sm font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+            className="w-full py-3 px-5 bg-white border border-[#DADCE0] text-[#3C4043] text-sm font-medium hover:bg-[#F8F9FA] hover:border-[#C3A477] disabled:opacity-60 transition-colors flex items-center justify-center gap-3 cursor-pointer shadow-xs"
           >
-            {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+            {signingIn ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#14243A]" />
+            ) : (
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                <path
+                  fill="#EA4335"
+                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                />
+              </svg>
+            )}
             <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
           </button>
 
@@ -848,23 +996,35 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                 </p>
               </div>
 
-              {emailConfigured === false && (
-                <div className="bg-white border border-[#C3A477]/60 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#14243A]">
-                      Email Alert Status: Dashboard Inbox Active
-                    </p>
-                    <p className="text-xs text-[#737B86] leading-relaxed">
-                      Every Contact page submission is stored automatically in this console and can
-                      be answered via <strong className="text-[#14243A]">Reply in Gmail</strong>. To
-                      also receive instant alerts in your Gmail inbox, add{' '}
-                      <code className="text-[#14243A]">RESEND_API_KEY</code> or{' '}
-                      <code className="text-[#14243A]">FORMSPREE_ENDPOINT</code> in AI Studio
-                      Secrets.
-                    </p>
-                  </div>
+              <div className="bg-white border border-[#C3A477]/60 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#14243A]">
+                    {gmailAccessToken
+                      ? 'Direct Gmail Reply Active'
+                      : 'Connect Gmail for Direct In-Website Replies'}
+                  </p>
+                  <p className="text-xs text-[#737B86] leading-relaxed">
+                    {gmailAccessToken
+                      ? 'Every Contact page message appears below. Open any enquiry to reply directly from this dashboard using your connected Gmail account.'
+                      : 'Every Contact page submission is saved here automatically. Click below to enable one-click email replies sent directly from your Gmail account—no extra keys required.'}
+                  </p>
                 </div>
-              )}
+                {!gmailAccessToken && (
+                  <button
+                    type="button"
+                    disabled={connectingGmail}
+                    onClick={handleConnectGmail}
+                    className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    {connectingGmail ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Mail className="w-3.5 h-3.5 text-[#C3A477]" />
+                    )}
+                    <span>{connectingGmail ? 'Connecting...' : 'Connect Gmail'}</span>
+                  </button>
+                )}
+              </div>
 
               {/* Real KPI Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -1231,50 +1391,43 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                         </div>
                       </div>
 
-                      {/* Reply Actions */}
+                      {/* Reply Directly Through Website via Gmail */}
                       <div className="pt-4 border-t border-[#E7E4DE] space-y-4">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <a
-                            href={buildGmailComposeUrl(selectedEnquiry)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] transition-colors"
-                          >
-                            <Mail className="w-3.5 h-3.5 text-[#C3A477]" />
-                            <span>Reply in Gmail</span>
-                            <ExternalLink className="w-3 h-3 opacity-75" />
-                          </a>
-
-                          <button
-                            type="button"
-                            onClick={() => handleCopyEmail(selectedEnquiry.email)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#14243A] hover:border-[#C3A477] transition-colors cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{copiedEmail ? 'Email Copied' : 'Copy Email'}</span>
-                          </button>
-
-                          <a
-                            href={`mailto:${selectedEnquiry.email}?subject=${encodeURIComponent(
-                              selectedEnquiry.subject.startsWith('Re:')
-                                ? selectedEnquiry.subject
-                                : `Re: ${selectedEnquiry.subject}`
-                            )}`}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#737B86] hover:text-[#14243A] hover:border-[#C3A477] transition-colors"
-                          >
-                            <span>Default Mail App</span>
-                          </a>
-
-                          {emailConfigured && (
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2.5">
                             <button
                               type="button"
                               onClick={() => setReplyOpen((prev) => !prev)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#C3A477] text-xs font-medium text-[#14243A] hover:bg-[#F7F5F0] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] transition-colors cursor-pointer"
                             >
                               <Send className="w-3.5 h-3.5 text-[#C3A477]" />
-                              <span>{replyOpen ? 'Hide Composer' : 'Send from Console'}</span>
+                              <span>{replyOpen ? 'Reply Composer' : 'Write Reply'}</span>
                             </button>
-                          )}
+
+                            <a
+                              href={buildGmailComposeUrl(selectedEnquiry)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#14243A] hover:border-[#C3A477] transition-colors"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-[#C3A477]" />
+                              <span>Open in Gmail Tab</span>
+                              <ExternalLink className="w-3 h-3 opacity-75" />
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyEmail(selectedEnquiry.email)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#14243A] hover:border-[#C3A477] transition-colors cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{copiedEmail ? 'Email Copied' : 'Copy Email'}</span>
+                            </button>
+                          </div>
+
+                          <span className="text-[11px] text-[#737B86]">
+                            {gmailAccessToken ? 'Gmail Connected' : 'Sign in with Gmail to send'}
+                          </span>
                         </div>
 
                         <AnimatePresence>
@@ -1283,10 +1436,22 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                               initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
-                              transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: EASE_EXECUTIVE }}
-                              onSubmit={handleSendDirectReply}
-                              className="p-4 bg-[#F7F5F0] border border-[#E7E4DE] space-y-3"
+                              transition={{
+                                duration: shouldReduceMotion ? 0 : 0.2,
+                                ease: EASE_EXECUTIVE,
+                              }}
+                              onSubmit={handleRequestReplyConfirmation}
+                              className="p-5 bg-[#F7F5F0] border border-[#E7E4DE] space-y-3.5"
                             >
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#14243A]">
+                                  Reply to {selectedEnquiry.fullName}
+                                </p>
+                                <span className="text-xs text-[#737B86]">
+                                  To: {selectedEnquiry.email}
+                                </span>
+                              </div>
+
                               {replyFeedback && (
                                 <div
                                   className={`p-3 border text-xs ${
@@ -1298,6 +1463,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                                   {replyFeedback.text}
                                 </div>
                               )}
+
                               <div>
                                 <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#737B86] mb-1">
                                   Subject
@@ -1310,6 +1476,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                                   className="w-full px-3 py-2 bg-white border border-[#E7E4DE] text-sm focus:outline-none focus:border-[#14243A]"
                                 />
                               </div>
+
                               <div>
                                 <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#737B86] mb-1">
                                   Reply Message
@@ -1322,16 +1489,83 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                                   className="w-full px-3 py-2 bg-white border border-[#E7E4DE] text-sm focus:outline-none focus:border-[#14243A]"
                                 />
                               </div>
-                              <div className="flex justify-end">
-                                <button
-                                  type="submit"
-                                  disabled={sendingReply}
-                                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
-                                >
-                                  {sendingReply && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                  <span>{sendingReply ? 'Sending...' : 'Send Reply'}</span>
-                                </button>
-                              </div>
+
+                              {/* Mandatory Explicit Send Confirmation Dialog */}
+                              <AnimatePresence>
+                                {confirmReplyOpen && (
+                                  <motion.div
+                                    role="dialog"
+                                    aria-modal="true"
+                                    aria-labelledby="confirm-send-title"
+                                    initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                                    className="p-4 bg-white border border-[#14243A] space-y-3"
+                                  >
+                                    <p
+                                      id="confirm-send-title"
+                                      className="font-serif text-base font-medium text-[#14243A]"
+                                    >
+                                      Confirm Email Reply via Gmail
+                                    </p>
+                                    <p className="text-xs text-[#737B86] leading-relaxed">
+                                      Send this email from your connected Gmail account to{' '}
+                                      <strong className="text-[#14243A]">
+                                        {selectedEnquiry.fullName} ({selectedEnquiry.email})
+                                      </strong>{' '}
+                                      with subject{' '}
+                                      <strong className="text-[#14243A]">{replySubject}</strong>?
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                      <button
+                                        type="button"
+                                        disabled={sendingReply}
+                                        onClick={handleConfirmAndSendViaGmail}
+                                        className="inline-flex items-center gap-2 px-4 py-2 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
+                                      >
+                                        {sendingReply ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Send className="w-3.5 h-3.5 text-[#C3A477]" />
+                                        )}
+                                        <span>
+                                          {sendingReply
+                                            ? 'Sending via Gmail...'
+                                            : 'Confirm & Send Email'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={sendingReply}
+                                        onClick={() => setConfirmReplyOpen(false)}
+                                        className="px-4 py-2 border border-[#E7E4DE] text-xs font-medium text-[#14243A] hover:border-[#14243A] transition-colors cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+
+                              {!confirmReplyOpen && (
+                                <div className="flex justify-end">
+                                  <button
+                                    type="submit"
+                                    disabled={connectingGmail || sendingReply}
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
+                                  >
+                                    {connectingGmail && (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    )}
+                                    <Send className="w-3.5 h-3.5 text-[#C3A477]" />
+                                    <span>
+                                      {gmailAccessToken
+                                        ? 'Review & Send via Gmail'
+                                        : 'Connect Gmail & Review Reply'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
                             </motion.form>
                           )}
                         </AnimatePresence>

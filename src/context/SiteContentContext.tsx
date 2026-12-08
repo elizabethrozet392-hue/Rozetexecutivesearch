@@ -3,16 +3,19 @@ import {
   onAuthStateChanged,
   signInWithPopup,
   signOut,
+  GoogleAuthProvider,
   type User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   auth,
   db,
+  getCachedGmailAccessToken,
   googleProvider,
   handleFirestoreError,
   isAuthorizedAdminEmail,
   OperationType,
+  setCachedGmailAccessToken,
 } from '../lib/firebase';
 import {
   DEFAULT_FOUNDER_CONTENT,
@@ -32,7 +35,9 @@ interface SiteContentContextValue {
   authReady: boolean;
   user: User | null;
   isAdmin: boolean;
-  signInWithGoogle: () => Promise<void>;
+  gmailAccessToken: string | null;
+  signInWithGoogle: () => Promise<string | null>;
+  clearGmailAccessToken: () => void;
   signOutAdmin: () => Promise<void>;
 }
 
@@ -46,6 +51,9 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [gmailAccessToken, setGmailAccessToken] = useState<string | null>(() =>
+    getCachedGmailAccessToken()
+  );
 
   const refreshSiteContent = useCallback(async () => {
     setContentLoading(true);
@@ -98,6 +106,10 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      if (!firebaseUser) {
+        setCachedGmailAccessToken(null);
+        setGmailAccessToken(null);
+      }
       setAuthReady(true);
     });
     return unsubscribe;
@@ -107,9 +119,19 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
     user && user.emailVerified && isAuthorizedAdminEmail(user.email)
   );
 
-  const signInWithGoogle = useCallback(async () => {
+  const clearGmailAccessToken = useCallback(() => {
+    setCachedGmailAccessToken(null);
+    setGmailAccessToken(null);
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken ?? null;
+      setCachedGmailAccessToken(token);
+      setGmailAccessToken(token);
+      return token;
     } catch (error) {
       if (error instanceof Error && error.message.includes('permission')) {
         handleFirestoreError(error, OperationType.GET, 'admins');
@@ -119,6 +141,8 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const signOutAdmin = useCallback(async () => {
+    setCachedGmailAccessToken(null);
+    setGmailAccessToken(null);
     await signOut(auth);
   }, []);
 
@@ -133,7 +157,9 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
         authReady,
         user,
         isAdmin,
+        gmailAccessToken,
         signInWithGoogle,
+        clearGmailAccessToken,
         signOutAdmin,
       }}
     >

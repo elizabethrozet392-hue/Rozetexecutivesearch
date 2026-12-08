@@ -7,8 +7,22 @@ const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.send'] as const;
+
 export const googleProvider = new GoogleAuthProvider();
+GMAIL_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// In-memory cache only for the Gmail OAuth access token (never stored in localStorage/sessionStorage).
+let cachedGmailAccessToken: string | null = null;
+
+export function getCachedGmailAccessToken(): string | null {
+  return cachedGmailAccessToken;
+}
+
+export function setCachedGmailAccessToken(token: string | null): void {
+  cachedGmailAccessToken = token;
+}
 
 export const AUTHORIZED_ADMIN_EMAILS = [
   'elizabethrozet392@gmail.com',

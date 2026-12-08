@@ -141,6 +141,13 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               >
                 Privacy Policy
               </a>
+              <a
+                href="/admin"
+                onClick={(e) => handleLink(e, '/admin')}
+                className="text-[#F7F5F0]/45 hover:text-[#C3A477] transition-colors"
+              >
+                Consultant Sign-In
+              </a>
             </div>
           </div>
         </SectionReveal>
