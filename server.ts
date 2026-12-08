@@ -127,9 +127,12 @@ async function startServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
     const hasFormspree = Boolean(process.env.FORMSPREE_ENDPOINT?.trim());
+    const rawAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '') || '';
+    const appUrl = /^https?:\/\//i.test(rawAppUrl) ? rawAppUrl : '';
     res.json({
       status: 'ok',
       emailConfigured: hasResend || hasFormspree,
+      appUrl,
     });
   });
 

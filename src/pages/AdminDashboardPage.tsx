@@ -142,6 +142,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   );
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [authorizedAppUrl, setAuthorizedAppUrl] = useState<string>('');
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { appUrl?: string } | null) => {
+        if (data?.appUrl && /^https?:\/\//i.test(data.appUrl)) {
+          setAuthorizedAppUrl(data.appUrl);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setHomeDraft(homeContent);
@@ -619,11 +631,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: string }).code)
         : '';
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
     if (code.includes('popup-blocked')) {
-      return 'Your browser blocked the Google sign-in popup inside the preview window. Use "Open Console in New Tab" below to sign in smoothly.';
+      return 'Your browser blocked the Google sign-in popup inside the preview window. Use "Open Admin Console in Full Tab" below to sign in smoothly.';
     }
     if (code.includes('unauthorized-domain')) {
-      return 'This domain is not yet authorized for Google sign-in in Firebase Authentication. Open the live app URL or verify authorized domains.';
+      return `The current preview host (${currentHost || 'unknown'}) is not in Firebase Authorized Domains. Click "Open Admin Console in Full Tab" below to sign in on the authorized app URL, or add "${currentHost}" under Firebase Authentication → Settings → Authorized domains.`;
     }
     if (code.includes('cancelled-popup-request') || code.includes('popup-closed-by-user')) {
       return 'Sign-in was closed before completion. Please try again, or open the console in a new browser tab.';
@@ -659,6 +672,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   if (!user) {
     const isEmbeddedPreview =
       typeof window !== 'undefined' && window.self !== window.top;
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const authorizedHost = (() => {
+      try {
+        return authorizedAppUrl ? new URL(authorizedAppUrl).hostname : '';
+      } catch {
+        return '';
+      }
+    })();
+    const isCurrentHostAuthorized =
+      Boolean(authorizedHost && currentHost === authorizedHost) ||
+      currentHost.startsWith('ais-pre-') ||
+      currentHost.endsWith('.firebaseapp.com') ||
+      currentHost.endsWith('.web.app');
+    const fullTabAdminUrl =
+      authorizedAppUrl && !isCurrentHostAuthorized
+        ? `${authorizedAppUrl}/admin`
+        : '/admin';
 
     return (
       <div className="min-h-screen bg-[#14243A] flex flex-col items-center justify-center px-6 py-16">
@@ -683,14 +713,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
             </div>
           )}
 
-          {isEmbeddedPreview && (
+          {(isEmbeddedPreview || authError) && (
             <div className="mb-5 p-4 bg-[#F7F5F0] border border-[#C3A477]/60 text-xs text-[#20242B] leading-relaxed space-y-3">
               <p>
-                Google sign-in popups are often blocked inside the preview window. For smooth
-                sign-in and direct Gmail replies, open the Admin Console in its own browser tab:
+                For reliable Google sign-in and direct Gmail replies, open the Admin Console on its
+                authorized full-tab URL:
               </p>
               <a
-                href="/admin"
+                href={fullTabAdminUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full py-2.5 px-4 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] transition-colors inline-flex items-center justify-center gap-2"
@@ -743,7 +773,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
             </button>
 
             <a
-              href="/admin"
+              href={fullTabAdminUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#14243A] hover:text-[#C3A477] transition-colors"
