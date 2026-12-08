@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { ArrowUpRight, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AlertCircle, ArrowUpRight, CheckCircle2, Loader2 } from 'lucide-react';
 import {
   ENQUIRY_CATEGORIES,
   VALIDATION_LIMITS,
@@ -9,6 +10,8 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useSiteContent } from '../context/SiteContentContext';
 import { Breadcrumbs } from '../components/Breadcrumbs';
+import { SectionReveal } from '../components/SectionReveal';
+import { EASE_EXECUTIVE, EditorialRule } from '../components/MotionPrimitives';
 
 interface ContactPageProps {
   onNavigate: (path: string) => void;
@@ -20,6 +23,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   initialCategory,
 }) => {
   const { siteSettings, founderContent } = useSiteContent();
+  const shouldReduceMotion = useReducedMotion();
 
   const resolvedInitialCategory: EnquiryCategory = ENQUIRY_CATEGORIES.includes(
     initialCategory as EnquiryCategory
@@ -188,6 +192,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     }
   };
 
+  const fieldClasses =
+    'w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#C3A477] focus:ring-1 focus:ring-[#C3A477]/40 transition-all duration-200';
+
   return (
     <div>
       {/* Header Band */}
@@ -198,15 +205,22 @@ export const ContactPage: React.FC<ContactPageProps> = ({
             onNavigate={onNavigate}
             tone="dark"
           />
-          <p className="mt-8 text-xs font-semibold tracking-[0.2em] uppercase text-[#C3A477]">
-            Direct Enquiries
-          </p>
-          <h1 className="mt-3 font-serif text-[clamp(2.25rem,4vw,3.5rem)] font-medium text-white leading-[1.14] max-w-3xl text-balance">
-            {siteSettings.contactHeading}
-          </h1>
-          <p className="mt-5 text-base md:text-lg text-[#F7F5F0]/80 max-w-2xl leading-relaxed">
-            {siteSettings.contactSubtext}
-          </p>
+          <motion.div
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, ease: EASE_EXECUTIVE }}
+          >
+            <p className="mt-8 text-xs font-semibold tracking-[0.2em] uppercase text-[#C3A477]">
+              Direct Enquiries
+            </p>
+            <h1 className="mt-3 font-serif text-[clamp(2.25rem,4vw,3.5rem)] font-medium text-white leading-[1.14] max-w-3xl text-balance">
+              {siteSettings.contactHeading}
+            </h1>
+            <EditorialRule className="w-14 h-[1px] bg-[#C3A477] mt-6" delay={0.15} />
+            <p className="mt-5 text-base md:text-lg text-[#F7F5F0]/80 max-w-2xl leading-relaxed">
+              {siteSettings.contactSubtext}
+            </p>
+          </motion.div>
         </div>
       </section>
 
@@ -215,7 +229,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
         <div className="max-w-[1200px] mx-auto px-6 py-16 md:py-24">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
             {/* Practice Contact Details (Email section removed) */}
-            <div className="lg:col-span-4 space-y-8">
+            <SectionReveal className="lg:col-span-4 space-y-8">
               <div className="bg-white border border-[#E7E4DE] p-8">
                 <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#C3A477] mb-4">
                   Practice Contact
@@ -236,10 +250,10 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                       href={siteSettings.linkedinUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[#14243A] hover:text-[#C3A477] transition-colors"
+                      className="group inline-flex items-center gap-1.5 text-sm font-medium text-[#14243A] hover:text-[#C3A477] transition-colors"
                     >
                       <span>Connect on LinkedIn</span>
-                      <ArrowUpRight className="w-4 h-4 text-[#C3A477]" />
+                      <ArrowUpRight className="w-4 h-4 text-[#C3A477] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </a>
                   </div>
                 </div>
@@ -255,241 +269,270 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   discretion.
                 </p>
               </div>
-            </div>
+            </SectionReveal>
 
             {/* Enquiry Form */}
-            <div className="lg:col-span-8">
+            <SectionReveal delay={0.1} className="lg:col-span-8">
               <div className="bg-white border border-[#E7E4DE] p-8 md:p-12">
-                {submittedRef ? (
-                  <div className="py-8">
-                    <div className="w-12 h-12 bg-[#14243A] text-[#C3A477] flex items-center justify-center mb-6">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#C3A477] mb-2">
-                      Enquiry Received
-                    </p>
-                    <h2 className="font-serif text-3xl font-medium text-[#14243A] mb-4">
-                      Thank you for reaching out to ERozet Executive Search.
-                    </h2>
-                    <p className="text-sm md:text-base text-[#20242B]/85 leading-relaxed mb-6">
-                      Your <span className="font-medium text-[#14243A]">{submittedRef.category}</span>{' '}
-                      has been securely recorded for Elizabeth Rozet’s review.
-                    </p>
-                    <p className="text-xs text-[#737B86] mb-8 tabular-nums">
-                      Reference ID: {submittedRef.id}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSubmittedRef(null)}
-                      className="px-6 py-3 bg-[#14243A] text-white text-sm font-medium hover:bg-[#1E3350] transition-colors cursor-pointer"
+                <AnimatePresence mode="wait">
+                  {submittedRef ? (
+                    <motion.div
+                      key="submitted"
+                      initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.35, ease: EASE_EXECUTIVE }}
+                      className="py-8"
                     >
-                      Submit Another Enquiry
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSubmit} noValidate className="space-y-6">
-                    <div>
-                      <h2 className="font-serif text-2xl md:text-3xl font-medium text-[#14243A]">
-                        Written Enquiry Form
+                      <motion.div
+                        initial={shouldReduceMotion ? false : { scale: 0.8, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ duration: 0.4, delay: 0.08, ease: EASE_EXECUTIVE }}
+                        className="w-12 h-12 bg-[#14243A] text-[#C3A477] flex items-center justify-center mb-6"
+                      >
+                        <CheckCircle2 className="w-6 h-6" />
+                      </motion.div>
+                      <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#C3A477] mb-2">
+                        Enquiry Received
+                      </p>
+                      <h2 className="font-serif text-3xl font-medium text-[#14243A] mb-4">
+                        Thank you for reaching out to ERozet Executive Search.
                       </h2>
-                      <p className="mt-1.5 text-sm text-[#737B86]">
-                        Fields marked with an asterisk (*) are required.
+                      <p className="text-sm md:text-base text-[#20242B]/85 leading-relaxed mb-6">
+                        Your <span className="font-medium text-[#14243A]">{submittedRef.category}</span>{' '}
+                        has been securely recorded for Elizabeth Rozet’s review.
                       </p>
-                    </div>
-
-                    {errorMessage && (
-                      <div
-                        role="alert"
-                        className="flex items-start gap-3 p-4 bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-sm"
-                      >
-                        <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                        <span>{errorMessage}</span>
-                      </div>
-                    )}
-
-                    {/* Anti-spam honeypot field */}
-                    <div
-                      aria-hidden="true"
-                      className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden"
-                    >
-                      <label htmlFor="website-field">Website</label>
-                      <input
-                        id="website-field"
-                        type="text"
-                        name="website"
-                        tabIndex={-1}
-                        autoComplete="off"
-                        value={honeypot}
-                        onChange={(e) => setHoneypot(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div>
-                        <label
-                          htmlFor="fullName"
-                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                        >
-                          Full Name *
-                        </label>
-                        <input
-                          id="fullName"
-                          name="fullName"
-                          type="text"
-                          required
-                          maxLength={VALIDATION_LIMITS.fullName.max}
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Your full name"
-                          className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#14243A] transition-colors"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="email"
-                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                        >
-                          Email Address *
-                        </label>
-                        <input
-                          id="email"
-                          name="email"
-                          type="email"
-                          required
-                          maxLength={VALIDATION_LIMITS.email.max}
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="name@organization.com"
-                          className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#14243A] transition-colors"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div>
-                        <label
-                          htmlFor="organization"
-                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                        >
-                          Organization (Optional)
-                        </label>
-                        <input
-                          id="organization"
-                          name="organization"
-                          type="text"
-                          maxLength={VALIDATION_LIMITS.organization.max}
-                          value={organization}
-                          onChange={(e) => setOrganization(e.target.value)}
-                          placeholder="Company or institution"
-                          className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#14243A] transition-colors"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="category"
-                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                        >
-                          Nature of Enquiry *
-                        </label>
-                        <select
-                          id="category"
-                          name="category"
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value as EnquiryCategory)}
-                          className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] focus:outline-none focus:border-[#14243A] transition-colors"
-                        >
-                          {ENQUIRY_CATEGORIES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="subject"
-                        className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                      >
-                        Subject *
-                      </label>
-                      <input
-                        id="subject"
-                        name="subject"
-                        type="text"
-                        required
-                        maxLength={VALIDATION_LIMITS.subject.max}
-                        value={subject}
-                        onChange={(e) => setSubject(e.target.value)}
-                        placeholder="Brief summary of your enquiry"
-                        className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#14243A] transition-colors"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="message"
-                        className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
-                      >
-                        Message *
-                      </label>
-                      <textarea
-                        id="message"
-                        name="message"
-                        rows={6}
-                        required
-                        maxLength={VALIDATION_LIMITS.message.max}
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        placeholder="Please outline your leadership requirement, background, or enquiry..."
-                        className="w-full px-4 py-3 bg-white border border-[#E7E4DE] text-sm text-[#20242B] placeholder:text-[#737B86]/60 focus:outline-none focus:border-[#14243A] transition-colors resize-y"
-                      />
-                      <p className="mt-1.5 text-xs text-[#737B86] text-right tabular-nums">
-                        {message.length} / {VALIDATION_LIMITS.message.max}
+                      <p className="text-xs text-[#737B86] mb-8 tabular-nums">
+                        Reference ID: {submittedRef.id}
                       </p>
-                    </div>
-
-                    <div className="pt-1">
-                      <label className="flex items-start gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={privacyConsent}
-                          onChange={(e) => setPrivacyConsent(e.target.checked)}
-                          className="mt-1 w-4 h-4 accent-[#14243A] shrink-0"
-                        />
-                        <span className="text-xs text-[#737B86] leading-relaxed">
-                          I consent to ERozet Executive Search storing and reviewing the
-                          information provided above solely for the purpose of responding to my
-                          enquiry, in accordance with the{' '}
-                          <button
-                            type="button"
-                            onClick={() => onNavigate('/privacy')}
-                            className="text-[#14243A] underline underline-offset-2 hover:text-[#C3A477] cursor-pointer"
-                          >
-                            Privacy Policy
-                          </button>
-                          . *
-                        </span>
-                      </label>
-                    </div>
-
-                    <div className="pt-3">
                       <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 bg-[#14243A] text-white text-sm font-semibold tracking-wide hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
+                        type="button"
+                        onClick={() => setSubmittedRef(null)}
+                        className="px-6 py-3 bg-[#14243A] text-white text-sm font-medium hover:bg-[#1E3350] transition-colors cursor-pointer"
                       >
-                        {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                        <span>{isSubmitting ? 'Sending Enquiry...' : 'Send Enquiry'}</span>
+                        Submit Another Enquiry
                       </button>
-                    </div>
-                  </form>
-                )}
+                    </motion.div>
+                  ) : (
+                    <motion.form
+                      key="form"
+                      initial={shouldReduceMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.2 }}
+                      onSubmit={handleSubmit}
+                      noValidate
+                      className="space-y-6"
+                    >
+                      <div>
+                        <h2 className="font-serif text-2xl md:text-3xl font-medium text-[#14243A]">
+                          Written Enquiry Form
+                        </h2>
+                        <p className="mt-1.5 text-sm text-[#737B86]">
+                          Fields marked with an asterisk (*) are required.
+                        </p>
+                      </div>
+
+                      <AnimatePresence>
+                        {errorMessage && (
+                          <motion.div
+                            role="alert"
+                            initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -6 }}
+                            transition={{ duration: 0.2, ease: EASE_EXECUTIVE }}
+                            className="flex items-start gap-3 p-4 bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-sm"
+                          >
+                            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                            <span>{errorMessage}</span>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      {/* Anti-spam honeypot field */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden"
+                      >
+                        <label htmlFor="website-field">Website</label>
+                        <input
+                          id="website-field"
+                          type="text"
+                          name="website"
+                          tabIndex={-1}
+                          autoComplete="off"
+                          value={honeypot}
+                          onChange={(e) => setHoneypot(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div>
+                          <label
+                            htmlFor="fullName"
+                            className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                          >
+                            Full Name *
+                          </label>
+                          <input
+                            id="fullName"
+                            name="fullName"
+                            type="text"
+                            required
+                            maxLength={VALIDATION_LIMITS.fullName.max}
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Your full name"
+                            className={fieldClasses}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="email"
+                            className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                          >
+                            Email Address *
+                          </label>
+                          <input
+                            id="email"
+                            name="email"
+                            type="email"
+                            required
+                            maxLength={VALIDATION_LIMITS.email.max}
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="name@organization.com"
+                            className={fieldClasses}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div>
+                          <label
+                            htmlFor="organization"
+                            className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                          >
+                            Organization (Optional)
+                          </label>
+                          <input
+                            id="organization"
+                            name="organization"
+                            type="text"
+                            maxLength={VALIDATION_LIMITS.organization.max}
+                            value={organization}
+                            onChange={(e) => setOrganization(e.target.value)}
+                            placeholder="Company or institution"
+                            className={fieldClasses}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="category"
+                            className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                          >
+                            Nature of Enquiry *
+                          </label>
+                          <select
+                            id="category"
+                            name="category"
+                            value={category}
+                            onChange={(e) => setCategory(e.target.value as EnquiryCategory)}
+                            className={fieldClasses}
+                          >
+                            {ENQUIRY_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="subject"
+                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                        >
+                          Subject *
+                        </label>
+                        <input
+                          id="subject"
+                          name="subject"
+                          type="text"
+                          required
+                          maxLength={VALIDATION_LIMITS.subject.max}
+                          value={subject}
+                          onChange={(e) => setSubject(e.target.value)}
+                          placeholder="Brief summary of your enquiry"
+                          className={fieldClasses}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="message"
+                          className="block text-xs font-semibold tracking-[0.12em] uppercase text-[#14243A] mb-2"
+                        >
+                          Message *
+                        </label>
+                        <textarea
+                          id="message"
+                          name="message"
+                          rows={6}
+                          required
+                          maxLength={VALIDATION_LIMITS.message.max}
+                          value={message}
+                          onChange={(e) => setMessage(e.target.value)}
+                          placeholder="Please outline your leadership requirement, background, or enquiry..."
+                          className={`${fieldClasses} resize-y`}
+                        />
+                        <p className="mt-1.5 text-xs text-[#737B86] text-right tabular-nums">
+                          {message.length} / {VALIDATION_LIMITS.message.max}
+                        </p>
+                      </div>
+
+                      <div className="pt-1">
+                        <label className="flex items-start gap-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={privacyConsent}
+                            onChange={(e) => setPrivacyConsent(e.target.checked)}
+                            className="mt-1 w-4 h-4 accent-[#14243A] shrink-0"
+                          />
+                          <span className="text-xs text-[#737B86] leading-relaxed">
+                            I consent to ERozet Executive Search storing and reviewing the
+                            information provided above solely for the purpose of responding to my
+                            enquiry, in accordance with the{' '}
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('/privacy')}
+                              className="text-[#14243A] underline underline-offset-2 hover:text-[#C3A477] cursor-pointer"
+                            >
+                              Privacy Policy
+                            </button>
+                            . *
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="pt-3">
+                        <button
+                          type="submit"
+                          disabled={isSubmitting}
+                          className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 bg-[#14243A] text-white text-sm font-semibold tracking-wide hover:bg-[#1E3350] hover:-translate-y-[1px] disabled:opacity-60 transition-all duration-200 cursor-pointer"
+                        >
+                          {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>{isSubmitting ? 'Sending Enquiry...' : 'Send Enquiry'}</span>
+                        </button>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
               </div>
-            </div>
+            </SectionReveal>
           </div>
         </div>
       </section>

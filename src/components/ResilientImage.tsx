@@ -23,7 +23,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
         role="img"
         aria-label={alt}
       >
-        <ERozetLogo variant="full" tone="light" />
+        <ERozetLogo variant="footer" tone="light" />
         <p className="mt-4 text-xs tracking-[0.2em] uppercase text-[#C3A477] text-center">
           {fallbackTitle}
         </p>

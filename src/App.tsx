@@ -9,6 +9,8 @@ import { SiteContentProvider } from './context/SiteContentContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { BackToTop } from './components/BackToTop';
+import { BrandedLoader } from './components/BrandedLoader';
+import { EASE_EXECUTIVE } from './components/MotionPrimitives';
 import { HomePage } from './pages/HomePage';
 import { AboutPage } from './pages/AboutPage';
 import { ExpertisePage } from './pages/ExpertisePage';
@@ -116,6 +118,7 @@ function AppRouter() {
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#20242B]">
+      <BrandedLoader />
       <Navbar currentPath={location.pathname} onNavigate={navigate} />
       <main className="flex-1">
         {shouldReduceMotion ? (
@@ -124,10 +127,10 @@ function AppRouter() {
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.22, ease: EASE_EXECUTIVE }}
             >
               {renderPage()}
             </motion.div>

@@ -17,6 +17,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   FileText,
   Inbox,
   LayoutDashboard,
@@ -27,6 +29,7 @@ import {
   Menu,
   RefreshCw,
   Search,
+  Send,
   Settings,
   ShieldAlert,
   Trash2,
@@ -44,9 +47,11 @@ import {
   type SiteContentHome,
   type SiteSettings,
 } from '../data/siteContent';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useSiteContent } from '../context/SiteContentContext';
 import { ERozetLogo } from '../components/ERozetLogo';
+import { AnimatedCounter, EASE_EXECUTIVE } from '../components/MotionPrimitives';
 
 interface AdminDashboardPageProps {
   onNavigate: (path: string) => void;
@@ -97,6 +102,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     refreshSiteContent,
   } = useSiteContent();
 
+  const shouldReduceMotion = useReducedMotion();
   const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -112,6 +118,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   const [notesDraft, setNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replySubject, setReplySubject] = useState('');
+  const [replyBody, setReplyBody] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyFeedback, setReplyFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // CMS Drafts
   const [homeDraft, setHomeDraft] = useState<SiteContentHome>(homeContent);
@@ -183,6 +199,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   useEffect(() => {
     if (authReady && isAdmin) {
       loadEnquiries();
+      fetch('/api/health')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { emailConfigured?: boolean } | null) => {
+          if (data && typeof data.emailConfigured === 'boolean') {
+            setEmailConfigured(data.emailConfigured);
+          }
+        })
+        .catch(() => {});
     }
   }, [authReady, isAdmin, loadEnquiries]);
 
@@ -195,6 +219,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     if (selectedEnquiry) {
       setNotesDraft(selectedEnquiry.adminNotes || '');
       setConfirmDeleteId(null);
+      setCopiedEmail(false);
+      setReplyOpen(false);
+      setReplyFeedback(null);
+      setReplySubject(
+        selectedEnquiry.subject.startsWith('Re:')
+          ? selectedEnquiry.subject
+          : `Re: ${selectedEnquiry.subject}`
+      );
+      setReplyBody(
+        `Dear ${selectedEnquiry.fullName},\n\nThank you for reaching out to ERozet Executive Search.\n\n`
+      );
     }
   }, [selectedEnquiry]);
 
@@ -292,6 +327,76 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       setConfirmDeleteId(null);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `enquiries/${id}`);
+    }
+  };
+
+  const handleCopyEmail = async (email: string) => {
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 2000);
+    } catch {
+      setCopiedEmail(false);
+    }
+  };
+
+  const buildGmailComposeUrl = (enquiry: EnquiryRecord) => {
+    const subject = enquiry.subject.startsWith('Re:')
+      ? enquiry.subject
+      : `Re: ${enquiry.subject}`;
+    const quoted = `\n\n---\nOriginal ${enquiry.category} from ${enquiry.fullName}:\n${enquiry.message}`;
+    const draft = `Dear ${enquiry.fullName},\n\nThank you for contacting ERozet Executive Search.\n\nBest regards,\nElizabeth Rozet\nERozet Executive Search${quoted}`;
+    const params = new URLSearchParams({
+      view: 'cm',
+      fs: '1',
+      to: enquiry.email,
+      su: subject,
+      body: draft,
+    });
+    return `https://mail.google.com/mail/?${params.toString()}`;
+  };
+
+  const handleSendDirectReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEnquiry || !user) return;
+    setSendingReply(true);
+    setReplyFeedback(null);
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/enquiries/reply', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          to: selectedEnquiry.email,
+          recipientName: selectedEnquiry.fullName,
+          subject: replySubject.trim(),
+          replyBody: replyBody.trim(),
+        }),
+      });
+      const data = (await response.json()) as { ok?: boolean; error?: string };
+      if (!response.ok || !data.ok) {
+        setReplyFeedback({
+          type: 'error',
+          text:
+            data.error ||
+            'Unable to dispatch email directly. Use "Reply in Gmail" above to reply immediately.',
+        });
+        return;
+      }
+      setReplyFeedback({
+        type: 'success',
+        text: `Reply sent to ${selectedEnquiry.email}.`,
+      });
+    } catch {
+      setReplyFeedback({
+        type: 'error',
+        text: 'Network error while sending reply. Please use "Reply in Gmail" instead.',
+      });
+    } finally {
+      setSendingReply(false);
     }
   };
 
@@ -412,7 +517,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       <div className="min-h-screen bg-[#14243A] flex flex-col items-center justify-center px-6 py-16">
         <div className="max-w-md w-full bg-white border border-[#E7E4DE] p-10">
           <div className="mb-8">
-            <ERozetLogo variant="full" tone="dark" />
+            <ERozetLogo variant="admin" tone="dark" />
           </div>
           <p className="text-xs font-semibold tracking-[0.2em] uppercase text-[#C3A477] mb-2">
             Private Administration
@@ -543,7 +648,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-[270px] bg-[#14243A] text-white shrink-0 border-r border-[#C3A477]/20">
         <div className="p-6 border-b border-white/10">
-          <ERozetLogo variant="full" tone="light" />
+          <ERozetLogo variant="admin" tone="light" />
           <p className="mt-3 text-[11px] tracking-[0.16em] uppercase text-[#C3A477]">
             Private Practice Console
           </p>
@@ -562,20 +667,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                   setCmsFeedback(null);
                   setCategoryFilter('ALL');
                 }}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
                   active
-                    ? 'bg-white/12 text-white font-medium'
+                    ? 'text-white font-medium'
                     : 'text-[#F7F5F0]/75 hover:bg-white/5 hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-3 truncate">
+                {active && (
+                  <motion.span
+                    layoutId="admin-sidebar-active"
+                    transition={
+                      shouldReduceMotion ? { duration: 0 } : { duration: 0.25, ease: EASE_EXECUTIVE }
+                    }
+                    className="absolute inset-0 bg-white/12 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-3 truncate">
                   <span className={active ? 'text-[#C3A477]' : 'text-[#F7F5F0]/60'}>
                     {item.icon}
                   </span>
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
-                  <span className="text-xs font-semibold text-[#C3A477] tabular-nums">
+                  <span className="relative z-10 text-xs font-semibold text-[#C3A477] tabular-nums">
                     {item.badge}
                   </span>
                 )}
@@ -605,65 +720,77 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       </aside>
 
       {/* Mobile Sidebar Drawer */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setSidebarOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative w-72 max-w-full bg-[#14243A] text-white flex flex-col h-full z-10">
-            <div className="p-5 border-b border-white/10 flex items-center justify-between">
-              <ERozetLogo variant="nav" tone="light" />
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                aria-label="Close sidebar"
-                className="p-2 text-white/75 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {navItems.map((item) => (
+      <AnimatePresence>
+        {sidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+              className="fixed inset-0 bg-black/50"
+              onClick={() => setSidebarOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={shouldReduceMotion ? { x: 0 } : { x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={shouldReduceMotion ? { x: 0 } : { x: '-100%' }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.28, ease: EASE_EXECUTIVE }}
+              className="relative w-72 max-w-full bg-[#14243A] text-white flex flex-col h-full z-10"
+            >
+              <div className="p-5 border-b border-white/10 flex items-center justify-between">
+                <ERozetLogo variant="nav" tone="light" />
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => {
-                    setActiveSection(item.id);
-                    setSelectedEnquiryId(null);
-                    setCmsFeedback(null);
-                    setSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm cursor-pointer ${
-                    activeSection === item.id
-                      ? 'bg-white/10 text-white font-medium'
-                      : 'text-[#F7F5F0]/75 hover:text-white'
-                  }`}
+                  onClick={() => setSidebarOpen(false)}
+                  aria-label="Close sidebar"
+                  className="p-2 text-white/75 hover:text-white cursor-pointer"
                 >
-                  <span className="flex items-center gap-3">
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className="text-xs text-[#C3A477] tabular-nums">{item.badge}</span>
-                  )}
+                  <X className="w-5 h-5" />
                 </button>
-              ))}
-            </nav>
-            <div className="p-4 border-t border-white/10">
-              <button
-                type="button"
-                onClick={signOutAdmin}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-[#F7F5F0]/85 hover:text-[#C3A477] cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Logout</span>
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
+              </div>
+              <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveSection(item.id);
+                      setSelectedEnquiryId(null);
+                      setCmsFeedback(null);
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                      activeSection === item.id
+                        ? 'bg-white/12 text-white font-medium'
+                        : 'text-[#F7F5F0]/75 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span className="text-xs text-[#C3A477] tabular-nums">{item.badge}</span>
+                    )}
+                  </button>
+                ))}
+              </nav>
+              <div className="p-4 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={signOutAdmin}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-[#F7F5F0]/85 hover:text-[#C3A477] cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -721,6 +848,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                 </p>
               </div>
 
+              {emailConfigured === false && (
+                <div className="bg-white border border-[#C3A477]/60 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#14243A]">
+                      Email Alert Status: Dashboard Inbox Active
+                    </p>
+                    <p className="text-xs text-[#737B86] leading-relaxed">
+                      Every Contact page submission is stored automatically in this console and can
+                      be answered via <strong className="text-[#14243A]">Reply in Gmail</strong>. To
+                      also receive instant alerts in your Gmail inbox, add{' '}
+                      <code className="text-[#14243A]">RESEND_API_KEY</code> or{' '}
+                      <code className="text-[#14243A]">FORMSPREE_ENDPOINT</code> in AI Studio
+                      Secrets.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Real KPI Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 {[
@@ -736,16 +881,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                     value: metrics.organizations,
                     note: 'Search, leadership & board',
                   },
-                ].map((stat) => (
-                  <div key={stat.label} className="bg-white border border-[#E7E4DE] p-6">
+                ].map((stat, idx) => (
+                  <motion.div
+                    key={stat.label}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: shouldReduceMotion ? 0 : 0.45,
+                      delay: shouldReduceMotion ? 0 : idx * 0.05,
+                      ease: EASE_EXECUTIVE,
+                    }}
+                    className="bg-white border border-[#E7E4DE] hover:border-[#C3A477]/60 transition-colors p-6"
+                  >
                     <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#737B86]">
                       {stat.label}
                     </p>
                     <p className="mt-3 font-serif text-4xl font-medium text-[#14243A] tabular-nums">
-                      {loadingEnquiries ? '—' : stat.value}
+                      {loadingEnquiries ? '—' : <AnimatedCounter target={stat.value} durationMs={700} />}
                     </p>
                     <p className="mt-2 text-xs text-[#737B86]">{stat.note}</p>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
 
@@ -950,8 +1105,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
 
                 {/* Message Detail View */}
                 <div className="lg:col-span-7 bg-white border border-[#E7E4DE] p-6 md:p-8 min-h-[420px]">
-                  {selectedEnquiry ? (
-                    <div className="space-y-6">
+                  <AnimatePresence mode="wait">
+                    {selectedEnquiry ? (
+                      <motion.div
+                        key={selectedEnquiry.id}
+                        initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
+                        transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: EASE_EXECUTIVE }}
+                        className="space-y-6"
+                      >
                       <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E7E4DE]">
                         <div>
                           <div className="flex items-center gap-2 text-xs text-[#737B86] mb-2">
@@ -1068,6 +1231,112 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                         </div>
                       </div>
 
+                      {/* Reply Actions */}
+                      <div className="pt-4 border-t border-[#E7E4DE] space-y-4">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <a
+                            href={buildGmailComposeUrl(selectedEnquiry)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] transition-colors"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[#C3A477]" />
+                            <span>Reply in Gmail</span>
+                            <ExternalLink className="w-3 h-3 opacity-75" />
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopyEmail(selectedEnquiry.email)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#14243A] hover:border-[#C3A477] transition-colors cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{copiedEmail ? 'Email Copied' : 'Copy Email'}</span>
+                          </button>
+
+                          <a
+                            href={`mailto:${selectedEnquiry.email}?subject=${encodeURIComponent(
+                              selectedEnquiry.subject.startsWith('Re:')
+                                ? selectedEnquiry.subject
+                                : `Re: ${selectedEnquiry.subject}`
+                            )}`}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#E7E4DE] text-xs font-medium text-[#737B86] hover:text-[#14243A] hover:border-[#C3A477] transition-colors"
+                          >
+                            <span>Default Mail App</span>
+                          </a>
+
+                          {emailConfigured && (
+                            <button
+                              type="button"
+                              onClick={() => setReplyOpen((prev) => !prev)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#C3A477] text-xs font-medium text-[#14243A] hover:bg-[#F7F5F0] transition-colors cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5 text-[#C3A477]" />
+                              <span>{replyOpen ? 'Hide Composer' : 'Send from Console'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <AnimatePresence>
+                          {replyOpen && (
+                            <motion.form
+                              initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
+                              transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: EASE_EXECUTIVE }}
+                              onSubmit={handleSendDirectReply}
+                              className="p-4 bg-[#F7F5F0] border border-[#E7E4DE] space-y-3"
+                            >
+                              {replyFeedback && (
+                                <div
+                                  className={`p-3 border text-xs ${
+                                    replyFeedback.type === 'success'
+                                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                                      : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                                  }`}
+                                >
+                                  {replyFeedback.text}
+                                </div>
+                              )}
+                              <div>
+                                <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#737B86] mb-1">
+                                  Subject
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={replySubject}
+                                  onChange={(e) => setReplySubject(e.target.value)}
+                                  className="w-full px-3 py-2 bg-white border border-[#E7E4DE] text-sm focus:outline-none focus:border-[#14243A]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#737B86] mb-1">
+                                  Reply Message
+                                </label>
+                                <textarea
+                                  rows={5}
+                                  required
+                                  value={replyBody}
+                                  onChange={(e) => setReplyBody(e.target.value)}
+                                  className="w-full px-3 py-2 bg-white border border-[#E7E4DE] text-sm focus:outline-none focus:border-[#14243A]"
+                                />
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="submit"
+                                  disabled={sendingReply}
+                                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] disabled:opacity-60 transition-colors cursor-pointer"
+                                >
+                                  {sendingReply && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                  <span>{sendingReply ? 'Sending...' : 'Send Reply'}</span>
+                                </button>
+                              </div>
+                            </motion.form>
+                          )}
+                        </AnimatePresence>
+                      </div>
+
                       {/* Internal Notes */}
                       <div className="pt-4 border-t border-[#E7E4DE]">
                         <label
@@ -1085,16 +1354,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                           placeholder="Record private follow-up notes..."
                           className="w-full px-3.5 py-2.5 border border-[#E7E4DE] text-sm focus:outline-none focus:border-[#14243A]"
                         />
-                        <div className="mt-2.5 flex items-center justify-between">
-                          <a
-                            href={`mailto:${selectedEnquiry.email}?subject=${encodeURIComponent(
-                              `Re: ${selectedEnquiry.subject}`
-                            )}`}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14243A] hover:text-[#C3A477]"
-                          >
-                            <Mail className="w-3.5 h-3.5" />
-                            <span>Reply via Email</span>
-                          </a>
+                        <div className="mt-2.5 flex items-center justify-end">
                           <button
                             type="button"
                             disabled={savingNotes}
@@ -1105,17 +1365,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                           </button>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   ) : (
-                    <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center text-[#737B86]">
+                    <motion.div
+                      key="empty-inspector"
+                      initial={shouldReduceMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                      transition={{ duration: shouldReduceMotion ? 0 : 0.18 }}
+                      className="h-full min-h-[340px] flex flex-col items-center justify-center text-center text-[#737B86]"
+                    >
                       <Inbox className="w-8 h-8 text-[#C3A477] mb-3" />
                       <p className="font-serif text-lg text-[#14243A]">Select an enquiry</p>
                       <p className="mt-1 text-xs max-w-xs">
                         Choose an enquiry from the list to view full details, update its status, or
                         add private notes.
                       </p>
-                    </div>
+                    </motion.div>
                   )}
+                  </AnimatePresence>
                 </div>
               </div>
             </div>
@@ -1137,18 +1405,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                 </p>
               </div>
 
-              {cmsFeedback && (
-                <div
-                  className={`p-4 border text-sm flex items-center gap-2.5 ${
-                    cmsFeedback.type === 'success'
-                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
-                      : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{cmsFeedback.text}</span>
-                </div>
-              )}
+              <AnimatePresence>
+                {cmsFeedback && (
+                  <motion.div
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                    transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: EASE_EXECUTIVE }}
+                    className={`p-4 border text-sm flex items-center gap-2.5 ${
+                      cmsFeedback.type === 'success'
+                        ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                        : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{cmsFeedback.text}</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-[#14243A] mb-2">
@@ -1292,18 +1566,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                 </p>
               </div>
 
-              {cmsFeedback && (
-                <div
-                  className={`p-4 border text-sm flex items-center gap-2.5 ${
-                    cmsFeedback.type === 'success'
-                      ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
-                      : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{cmsFeedback.text}</span>
-                </div>
-              )}
+              <AnimatePresence>
+                {cmsFeedback && (
+                  <motion.div
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                    transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: EASE_EXECUTIVE }}
+                    className={`p-4 border text-sm flex items-center gap-2.5 ${
+                      cmsFeedback.type === 'success'
+                        ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                        : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{cmsFeedback.text}</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
@@ -1433,18 +1713,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                   </p>
                 </div>
 
-                {cmsFeedback && (
-                  <div
-                    className={`p-4 border text-sm flex items-center gap-2.5 ${
-                      cmsFeedback.type === 'success'
-                        ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
-                        : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{cmsFeedback.text}</span>
-                  </div>
-                )}
+                <AnimatePresence>
+                  {cmsFeedback && (
+                    <motion.div
+                      initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+                      transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: EASE_EXECUTIVE }}
+                      className={`p-4 border text-sm flex items-center gap-2.5 ${
+                        cmsFeedback.type === 'success'
+                          ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                          : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{cmsFeedback.text}</span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div>
