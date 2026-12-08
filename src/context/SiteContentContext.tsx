@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   GoogleAuthProvider,
   type User,
@@ -104,6 +106,21 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [refreshSiteContent]);
 
   useEffect(() => {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result) {
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          const token = credential?.accessToken ?? null;
+          if (token) {
+            setCachedGmailAccessToken(token);
+            setGmailAccessToken(token);
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('Redirect sign-in check:', err);
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       if (!firebaseUser) {
@@ -133,6 +150,15 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setGmailAccessToken(token);
       return token;
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: string }).code)
+          : '';
+      const isTopLevelWindow = typeof window !== 'undefined' && window.self === window.top;
+      if (isTopLevelWindow && code.includes('popup-blocked')) {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
       if (error instanceof Error && error.message.includes('permission')) {
         handleFirestoreError(error, OperationType.GET, 'admins');
       }

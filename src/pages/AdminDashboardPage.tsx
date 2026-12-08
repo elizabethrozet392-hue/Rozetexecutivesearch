@@ -614,13 +614,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     }
   };
 
+  const formatAuthError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    if (code.includes('popup-blocked')) {
+      return 'Your browser blocked the Google sign-in popup inside the preview window. Use "Open Console in New Tab" below to sign in smoothly.';
+    }
+    if (code.includes('unauthorized-domain')) {
+      return 'This domain is not yet authorized for Google sign-in in Firebase Authentication. Open the live app URL or verify authorized domains.';
+    }
+    if (code.includes('cancelled-popup-request') || code.includes('popup-closed-by-user')) {
+      return 'Sign-in was closed before completion. Please try again, or open the console in a new browser tab.';
+    }
+    return `Unable to sign in${code ? ` (${code})` : ''}. If you are inside the preview window, try opening the console in a new tab.`;
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     setSigningIn(true);
     try {
       await signInWithGoogle();
-    } catch {
-      setAuthError('Sign-in was cancelled or blocked. Please allow the authentication popup.');
+    } catch (err) {
+      setAuthError(formatAuthError(err));
     } finally {
       setSigningIn(false);
     }
@@ -640,6 +657,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
 
   // Unauthenticated gate
   if (!user) {
+    const isEmbeddedPreview =
+      typeof window !== 'undefined' && window.self !== window.top;
+
     return (
       <div className="min-h-screen bg-[#14243A] flex flex-col items-center justify-center px-6 py-16">
         <div className="max-w-md w-full bg-white border border-[#E7E4DE] p-10">
@@ -652,14 +672,32 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
           <h1 className="font-serif text-2xl font-medium text-[#14243A] mb-3">
             Principal Administrator Sign-In
           </h1>
-          <p className="text-sm text-[#737B86] leading-relaxed mb-7">
+          <p className="text-sm text-[#737B86] leading-relaxed mb-6">
             This private console is restricted to Elizabeth Rozet for managing enquiries and
             ERozet Executive Search website content.
           </p>
 
           {authError && (
-            <div className="mb-5 p-3.5 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+            <div className="mb-5 p-3.5 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] leading-relaxed">
               {authError}
+            </div>
+          )}
+
+          {isEmbeddedPreview && (
+            <div className="mb-5 p-4 bg-[#F7F5F0] border border-[#C3A477]/60 text-xs text-[#20242B] leading-relaxed space-y-3">
+              <p>
+                Google sign-in popups are often blocked inside the preview window. For smooth
+                sign-in and direct Gmail replies, open the Admin Console in its own browser tab:
+              </p>
+              <a
+                href="/admin"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 bg-[#14243A] text-white text-xs font-semibold hover:bg-[#1E3350] transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <span>Open Admin Console in Full Tab</span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#C3A477]" />
+              </a>
             </div>
           )}
 
@@ -694,15 +732,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
             <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
           </button>
 
-          <div className="mt-6 pt-5 border-t border-[#E7E4DE]">
+          <div className="mt-6 pt-5 border-t border-[#E7E4DE] flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => onNavigate('/')}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#737B86] hover:text-[#14243A] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Return to ERozet Executive Search</span>
+              <span>Return to Website</span>
             </button>
+
+            <a
+              href="/admin"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#14243A] hover:text-[#C3A477] transition-colors"
+            >
+              <span>Open Console in New Tab</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#C3A477]" />
+            </a>
           </div>
         </div>
       </div>

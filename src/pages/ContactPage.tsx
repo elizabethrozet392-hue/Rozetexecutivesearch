@@ -111,40 +111,45 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       return;
     }
 
+    if (honeypot.trim().length > 0) {
+      setErrorMessage('Unable to process this submission.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const elapsedMs = Date.now() - mountedAtRef.current;
 
-      const notifyResponse = await fetch('/api/enquiries/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: fullName.trim(),
-          email: email.trim(),
-          organization: organization.trim(),
-          subject: subject.trim(),
-          category,
-          message: message.trim(),
-          privacyConsent: true,
-          website: honeypot,
-          elapsedMs,
-        }),
-      });
+      let emailStatus: 'sent' | 'queued' | 'not_configured' = 'not_configured';
+      try {
+        const notifyResponse = await fetch('/api/enquiries/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: fullName.trim(),
+            email: email.trim(),
+            organization: organization.trim(),
+            subject: subject.trim(),
+            category,
+            message: message.trim(),
+            privacyConsent: true,
+            website: honeypot,
+            elapsedMs,
+          }),
+        });
 
-      const notifyData = (await notifyResponse.json()) as {
-        ok?: boolean;
-        error?: string;
-        emailNotificationStatus?: 'sent' | 'queued' | 'not_configured';
-      };
-
-      if (!notifyResponse.ok || !notifyData.ok) {
-        setErrorMessage(
-          notifyData.error || 'Unable to verify your submission. Please check your entries.'
-        );
-        return;
+        if (notifyResponse.ok) {
+          const notifyData = (await notifyResponse.json()) as {
+            ok?: boolean;
+            emailNotificationStatus?: 'sent' | 'queued' | 'not_configured';
+          };
+          if (notifyData.ok && notifyData.emailNotificationStatus) {
+            emailStatus = notifyData.emailNotificationStatus;
+          }
+        }
+      } catch (notifyErr) {
+        console.warn('Email notification relay skipped:', notifyErr);
       }
-
-      const emailStatus = notifyData.emailNotificationStatus || 'not_configured';
 
       const payload: Record<string, unknown> = {
         fullName: fullName.trim(),

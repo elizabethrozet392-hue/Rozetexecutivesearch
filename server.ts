@@ -84,7 +84,7 @@ interface RateLimitEntry {
 }
 
 const rateLimitStore = new Map<string, RateLimitEntry>();
-const RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_MAX = 30;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 function checkRateLimit(ip: string): boolean {
@@ -146,18 +146,11 @@ async function startServer() {
 
       const body = req.body as Record<string, unknown>;
 
-      // Honeypot & timing spam protection
+      // Honeypot spam protection
       if (typeof body.website === 'string' && body.website.trim().length > 0) {
         return res.status(400).json({
           ok: false,
           error: 'Unable to process this submission.',
-        });
-      }
-
-      if (typeof body.elapsedMs === 'number' && body.elapsedMs < 400) {
-        return res.status(400).json({
-          ok: false,
-          error: 'Please take a moment to review your enquiry before submitting.',
         });
       }
 
