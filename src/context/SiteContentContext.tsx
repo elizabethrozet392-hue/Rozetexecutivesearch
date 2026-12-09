@@ -106,30 +106,62 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [refreshSiteContent]);
 
   useEffect(() => {
-    getRedirectResult(auth)
-      .then((result) => {
-        if (result) {
-          const credential = GoogleAuthProvider.credentialFromResult(result);
-          const token = credential?.accessToken ?? null;
-          if (token) {
-            setCachedGmailAccessToken(token);
-            setGmailAccessToken(token);
-          }
-        }
-      })
-      .catch((err) => {
-        console.warn('Redirect sign-in check:', err);
-      });
-
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    let settled = false;
+    const markAuthReady = (firebaseUser: User | null) => {
+      settled = true;
       setUser(firebaseUser);
       if (!firebaseUser) {
         setCachedGmailAccessToken(null);
         setGmailAccessToken(null);
       }
       setAuthReady(true);
-    });
-    return unsubscribe;
+    };
+
+    const authFallbackTimer = window.setTimeout(() => {
+      if (!settled) {
+        markAuthReady(auth.currentUser);
+      }
+    }, 2000);
+
+    try {
+      const pendingRedirect = window.sessionStorage.getItem('erozet_oauth_redirect_pending') === '1';
+      if (pendingRedirect) {
+        window.sessionStorage.removeItem('erozet_oauth_redirect_pending');
+        getRedirectResult(auth)
+          .then((result) => {
+            if (result) {
+              const credential = GoogleAuthProvider.credentialFromResult(result);
+              const token = credential?.accessToken ?? null;
+              if (token) {
+                setCachedGmailAccessToken(token);
+                setGmailAccessToken(token);
+              }
+            }
+          })
+          .catch((err) => {
+            console.warn('Redirect sign-in check:', err);
+          });
+      }
+    } catch {
+      // sessionStorage unavailable
+    }
+
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (firebaseUser) => {
+        window.clearTimeout(authFallbackTimer);
+        markAuthReady(firebaseUser);
+      },
+      () => {
+        window.clearTimeout(authFallbackTimer);
+        markAuthReady(auth.currentUser);
+      }
+    );
+
+    return () => {
+      window.clearTimeout(authFallbackTimer);
+      unsubscribe();
+    };
   }, []);
 
   const isAdmin = Boolean(
@@ -156,6 +188,11 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
           : '';
       const isTopLevelWindow = typeof window !== 'undefined' && window.self === window.top;
       if (isTopLevelWindow && code.includes('popup-blocked')) {
+        try {
+          window.sessionStorage.setItem('erozet_oauth_redirect_pending', '1');
+        } catch {
+          // ignore
+        }
         await signInWithRedirect(auth, googleProvider);
         return null;
       }

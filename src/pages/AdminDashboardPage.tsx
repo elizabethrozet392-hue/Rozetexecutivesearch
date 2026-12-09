@@ -171,13 +171,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     if (!authReady || !isAdmin) return;
     setLoadingEnquiries(true);
     setEnquiryError(null);
+    let timeoutId: number | undefined;
     try {
       const q = query(
         collection(db, 'enquiries'),
         orderBy('createdAt', 'desc'),
         limit(100)
       );
-      const snap = await getDocs(q);
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          reject(new Error('QUERY_TIMEOUT'));
+        }, 10000);
+      });
+      const snap = await Promise.race([getDocs(q), timeoutPromise]);
       const items: EnquiryRecord[] = snap.docs.map((d) => {
         const data = d.data();
         const createdTs = data.createdAt as Timestamp | undefined;
@@ -202,11 +208,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       });
       setEnquiries(items);
     } catch (err) {
-      if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
-        handleFirestoreError(err, OperationType.LIST, 'enquiries');
+      if (err instanceof Error && err.message === 'QUERY_TIMEOUT') {
+        setEnquiryError('Loading enquiries took longer than expected. Click Refresh to try again.');
+      } else {
+        if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+          handleFirestoreError(err, OperationType.LIST, 'enquiries');
+        }
+        setEnquiryError('Unable to load enquiries right now. Click Refresh to try again.');
       }
-      setEnquiryError('Unable to load enquiries right now.');
     } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       setLoadingEnquiries(false);
     }
   }, [authReady, isAdmin]);
@@ -647,11 +658,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     setSigningIn(true);
+    const guardTimer = window.setTimeout(() => {
+      setSigningIn(false);
+      setAuthError(
+        'Google sign-in did not complete in time. Please check if a popup window was blocked, or use "Open Admin Console in Full Tab" below.'
+      );
+    }, 25000);
     try {
       await signInWithGoogle();
     } catch (err) {
       setAuthError(formatAuthError(err));
     } finally {
+      window.clearTimeout(guardTimer);
       setSigningIn(false);
     }
   };
